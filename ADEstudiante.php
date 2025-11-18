@@ -7,7 +7,7 @@ class ADEstudiante
     public static function buscarEs($correo, $pass)
     {
         $stmt = Conexion::conectar()->prepare("SELECT pass 
-                                              FROM ESTUDIANTE 
+                                              FROM estudiante
                                               WHERE correo = :correo");
         $stmt->bindParam(":correo", $correo, PDO::PARAM_STR);
         $stmt->execute();
@@ -25,7 +25,7 @@ class ADEstudiante
     public static function guardar($matricula, $nombre, $app, $apm, $correo, $pass, $estado, $genero)
     {
         $stmt = Conexion::conectar()->prepare("SELECT COUNT(*) 
-                                              FROM ESTUDIANTE 
+                                              FROM estudiante 
                                               WHERE correo = :correo");
         $stmt->bindParam(":correo", $correo, PDO::PARAM_STR);
         $stmt->execute();
@@ -34,7 +34,7 @@ class ADEstudiante
         if ($existe > 0) {
             return false;
         } else {
-            $result = Conexion::conectar()->prepare("INSERT INTO ESTUDIANTE (
+            $result = Conexion::conectar()->prepare("INSERT INTO estudiante (
                                                     matricula, nombre, app, apm, 
                                                     correo, pass, estado, genero
                                                     ) VALUES (
@@ -76,7 +76,7 @@ class ADEstudiante
                                     correo,
                                     estado,
                                     genero
-                               FROM ESTUDIANTE
+                               FROM estudiante
                                WHERE correo = :correo");
             $stmt->bindParam(":correo", $correo, PDO::PARAM_STR);
             $stmt->execute();
@@ -98,7 +98,7 @@ class ADEstudiante
             $cnx = Conexion::conectar();
 
             if (!empty($pass)) {
-                $stmt = $cnx->prepare("UPDATE ESTUDIANTE
+                $stmt = $cnx->prepare("UPDATE estudiante
                                    SET matricula = :matricula,
                                        nombre = :nombre,
                                        app = :app,
@@ -110,7 +110,7 @@ class ADEstudiante
                                    WHERE id_estudiante = :id_estudiante");
                 $stmt->bindParam(":pass", $pass, PDO::PARAM_STR);
             } else {
-                $stmt = $cnx->prepare("UPDATE ESTUDIANTE
+                $stmt = $cnx->prepare("UPDATE estudiante
                                    SET matricula = :matricula,
                                        nombre = :nombre,
                                        app = :app,
