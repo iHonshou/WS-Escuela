@@ -56,7 +56,7 @@ class ADEstudiante
     public static function existe($correo)
     {
         $stmt = Conexion::conectar()->prepare("SELECT COUNT(*) 
-                                              FROM ESTUDIANTE 
+                                              FROM estudiante 
                                               WHERE correo = :correo");
         $stmt->bindParam(":correo", $correo, PDO::PARAM_STR);
         $stmt->execute();
