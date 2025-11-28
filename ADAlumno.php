@@ -1,7 +1,7 @@
 <?php
 
 require_once "Conexion.php";
-class ADEstudiante
+class AdAlumno
 {
 
     public static function buscarEs($correo, $pass)
@@ -13,7 +13,7 @@ class ADEstudiante
         $stmt->execute();
 
         if ($stmt->rowCount() == 0) {
-            return 0; // no existe correo
+            return 0;
         }
 
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -22,34 +22,106 @@ class ADEstudiante
         return ($pass === $passFromDb) ? 2 : 1;
     }
 
-    public static function guardar($matricula, $nombre, $app, $apm, $correo, $pass, $estado, $genero)
+    public static function guardar($matricula, $nombre, $app, $apm, $correo, $pass, $estado, $genero, $fotoBase64)
     {
+        // 1️⃣ Verificar correo duplicado
         $stmt = Conexion::conectar()->prepare("SELECT COUNT(*) 
-                                              FROM estudiante 
-                                              WHERE correo = :correo");
+                                          FROM estudiante 
+                                          WHERE correo = :correo");
         $stmt->bindParam(":correo", $correo, PDO::PARAM_STR);
         $stmt->execute();
         $existe = $stmt->fetchColumn();
 
         if ($existe > 0) {
-            return false;
+            return "Correo ya registrado";
+        }
+
+        // 2️⃣ Guardar foto en carpeta (NO en BD)
+        // Usar ruta absoluta para evitar errores de ubicación
+        $carpeta = __DIR__ . "/fotos/";
+
+        if (!file_exists($carpeta)) {
+            if (!mkdir($carpeta, 777, true)) {
+                error_log("Error: No se pudo crear la carpeta de fotos en " . $carpeta);
+                return "Error en el servidor al crear directorio";
+            }
+        }
+
+        $rutaFoto = $carpeta . $matricula . ".jpg";
+
+        // Limpiar el Base64 si viene con encabezado (ej: data:image/jpeg;base64,...)
+        if (strpos($fotoBase64, ',') !== false) {
+            $fotoBase64 = explode(',', $fotoBase64)[1];
+        }
+
+        // Decodificar Base64 a binario
+        $imagenDecodificada = base64_decode($fotoBase64);
+
+        if ($imagenDecodificada === false) {
+            error_log("Error: La cadena Base64 no es válida.");
+            return "Error: Imagen inválida";
+        }
+
+        // Guardar archivo físicamente y validar
+        if (file_put_contents($rutaFoto, $imagenDecodificada) === false) {
+            error_log("Error: No se pudo escribir el archivo en " . $rutaFoto);
+            return "Error al guardar la imagen en el servidor";
+        }
+
+        // 3️⃣ Guardar datos en la BD (SIN la foto)
+        $sql = "INSERT INTO estudiante 
+            (matricula, nombre, app, apm, correo, pass, estado, genero)
+            VALUES
+            (:matricula, :nombre, :app, :apm, :correo, :pass, :estado, :genero)";
+
+        $stmt = Conexion::conectar()->prepare($sql);
+
+        $stmt->bindParam(":matricula", $matricula);
+        $stmt->bindParam(":nombre", $nombre);
+        $stmt->bindParam(":app", $app);
+        $stmt->bindParam(":apm", $apm);
+        $stmt->bindParam(":correo", $correo);
+        $stmt->bindParam(":pass", $pass);
+        $stmt->bindParam(":estado", $estado);
+        $stmt->bindParam(":genero", $genero);
+
+        if ($stmt->execute()) {
+            return "Registro exitoso";
         } else {
-            $result = Conexion::conectar()->prepare("INSERT INTO estudiante (
-                                                    matricula, nombre, app, apm, 
-                                                    correo, pass, estado, genero
-                                                    ) VALUES (
-                                                    :matricula, :nombre, :app, :apm, 
-                                                    :correo, :pass, :estado, :genero
-                                                    )");
-            $result->bindParam(":matricula", $matricula, PDO::PARAM_STR);
-            $result->bindParam(":nombre", $nombre, PDO::PARAM_STR);
-            $result->bindParam(":app", $app, PDO::PARAM_STR);
-            $result->bindParam(":apm", $apm, PDO::PARAM_STR);
-            $result->bindParam(":correo", $correo, PDO::PARAM_STR);
-            $result->bindParam(":pass", $pass, PDO::PARAM_STR);
-            $result->bindParam(":estado", $estado, PDO::PARAM_INT);
-            $result->bindParam(":genero", $genero, PDO::PARAM_INT);
-            return $result->execute();
+            return "Error al registrar";
+        }
+    }
+
+    public static function actualizarPasswordPorCorreo($correo, $nuevoPass)
+    {
+        if (empty($correo)) {
+            return array('success' => false, 'msg' => 'El correo no puede estar vacío');
+        }
+        if (!isset($nuevoPass) || $nuevoPass === '' || $nuevoPass === null) {
+            return array('success' => false, 'msg' => 'La nueva contraseña no puede estar vacía');
+        }
+        try {
+            $stmt = Conexion::conectar()->prepare("UPDATE estudiante SET pass = :nuevoPass WHERE correo = :correo");
+            $stmt->bindParam(":correo", $correo, PDO::PARAM_STR);
+            $stmt->bindParam(":nuevoPass", $nuevoPass, PDO::PARAM_STR);
+            $stmt->execute();
+            if ($stmt->rowCount() > 0) {
+                return array('success' => true, 'msg' => 'Contraseña actualizada correctamente');
+            } else {
+                // Verificar si el correo existe
+                $check = Conexion::conectar()->prepare("SELECT COUNT(*) FROM estudiante WHERE correo = :correo");
+                $check->bindParam(":correo", $correo, PDO::PARAM_STR);
+                $check->execute();
+                $exists = $check->fetchColumn();
+                if ($exists == 0) {
+                    return array('success' => false, 'msg' => 'El correo no existe');
+                } else {
+                    return array('success' => false, 'msg' => 'La contraseña es igual a la anterior o no se pudo actualizar');
+                }
+            }
+        } catch (PDOException $e) {
+            error_log("Error en actualizarPasswordPorCorreo: " . $e->getMessage());
+            return array('success' => false, 'msg' => 'Error en actualizarPasswordPorCorreo: ' . $e->getMessage());
         }
     }
 
@@ -82,7 +154,19 @@ class ADEstudiante
             $stmt->execute();
 
             if ($stmt->rowCount() > 0) {
-                return $stmt->fetch(PDO::FETCH_ASSOC);
+                $estudiante = $stmt->fetch(PDO::FETCH_ASSOC);
+                
+                // Recuperar la foto del sistema de archivos
+                $rutaFoto = __DIR__ . "/fotos/" . $estudiante['matricula'] . ".jpg";
+                
+                if (file_exists($rutaFoto)) {
+                    $contenidoImagen = file_get_contents($rutaFoto);
+                    $estudiante['foto'] = base64_encode($contenidoImagen);
+                } else {
+                    $estudiante['foto'] = null;
+                }
+
+                return $estudiante;
             } else {
                 return array('error' => 'No se encontró el estudiante con ese correo');
             }
@@ -92,10 +176,29 @@ class ADEstudiante
         }
     }
 
-    public static function actualizar($id_estudiante, $matricula, $nombre, $app, $apm, $correo, $pass, $estado, $genero)
+    public static function actualizar($id_estudiante, $matricula, $nombre, $app, $apm, $correo, $pass, $estado, $genero, $fotoBase64 = null)
     {
         try {
             $cnx = Conexion::conectar();
+
+            // Actualizar foto si se envía
+            if ($fotoBase64 != null && $fotoBase64 != "") {
+                $carpeta = __DIR__ . "/fotos/";
+                if (!file_exists($carpeta)) {
+                    mkdir($carpeta, 777, true);
+                }
+                $rutaFoto = $carpeta . $matricula . ".jpg";
+                
+                // Limpiar Base64
+                if (strpos($fotoBase64, ',') !== false) {
+                    $fotoBase64 = explode(',', $fotoBase64)[1];
+                }
+                
+                $imagenDecodificada = base64_decode($fotoBase64);
+                if ($imagenDecodificada !== false) {
+                    file_put_contents($rutaFoto, $imagenDecodificada);
+                }
+            }
 
             if (!empty($pass)) {
                 $stmt = $cnx->prepare("UPDATE estudiante
@@ -136,10 +239,6 @@ class ADEstudiante
             return false;
         }
     }
-
-    /* ==============================
-       CONSULTAS ACADÉMICAS NUEVAS
-    ============================== */
 
     public static function consultarGrupos($id_estudiante)
     {
@@ -197,20 +296,21 @@ class ADEstudiante
     {
         try {
             $sql = "SELECT 
-                        g.id_grupo,
-                        g.Asignatura,
-                        g.clave,
-                        g.carrera,
-                        g.periodo,
-                        d.nombre AS nombre_docente
-                    FROM grupo g
-                    INNER JOIN docente d ON g.id_docente = d.id_docente
-                    WHERE g.estado = 1
-                      AND g.id_grupo NOT IN (
-                            SELECT id_grupo 
-                            FROM inscripcion 
-                            WHERE id_estudiante = :id_estudiante
-                      )";
+                    g.id_grupo,
+                    g.Asignatura,
+                    g.clave,
+                    g.carrera,
+                    g.periodo,
+                    d.nombre AS nombre_docente
+                FROM grupo g
+                INNER JOIN docente d ON g.id_docente = d.id_docente
+                WHERE g.estado = 1
+                  AND g.id_grupo NOT IN (
+                        SELECT id_grupo 
+                        FROM inscripcion 
+                        WHERE id_estudiante = :id_estudiante
+                  )";
+
             $stmt = Conexion::conectar()->prepare($sql);
             $stmt->bindParam(":id_estudiante", $id_estudiante, PDO::PARAM_INT);
             $stmt->execute();
@@ -220,6 +320,29 @@ class ADEstudiante
             return [];
         }
     }
+
+    public static function generarInscripcion($id_grupo, $id_estudiante, $modalidad)
+    {
+        try {
+
+            $sql = "INSERT INTO inscripcion 
+                (id_grupo, id_estudiante, modalidad, estado) 
+                VALUES 
+                (:id_grupo, :id_estudiante, :modalidad, 0)";
+
+            $stmt = Conexion::conectar()->prepare($sql);
+
+            $stmt->bindParam(":id_grupo", $id_grupo, PDO::PARAM_INT);
+            $stmt->bindParam(":id_estudiante", $id_estudiante, PDO::PARAM_INT);
+            $stmt->bindParam(":modalidad", $modalidad, PDO::PARAM_INT);
+
+            return $stmt->execute();
+        } catch (PDOException $e) {
+            error_log("Error en generarInscripcion: " . $e->getMessage());
+            return false;
+        }
+    }
+
 
     public static function consultarAsistencias($id_estudiante)
     {
